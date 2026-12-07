@@ -119,6 +119,23 @@ python3 scripts/rc26/medir_balon_parado.py p17_off p17_on
 **Gate:** goles en contra ≤200 ciclos tras córner rival ↓ (o iguales con distancia al primer palo
 y al penal < 1.5 m) y goles en contra totales no peores.
 
+**Resultado** (7 dic 2026 · 20 + 20 partidos vs helios2026 · P13 ON dist 10 en las dos tandas):
+
+| | p17_off | p17_on |
+|---|---|---|
+| Córners del rival | 10 (0.50/partido) | 7 (0.35/partido) |
+| Nuestro jugador más cercano al primer palo | 6.35 m | 0.27 m |
+| Nuestro jugador más cercano al punto penal | 3.58 m | 0.31 m |
+| Goles en contra ≤200 ciclos tras el córner | 4 | 4 |
+| Goles en contra por partido | 8.80 | 7.50 |
+
+Cumple el gate: los mismos goles tras córner (4 y 4) con los dos fijos en su sitio (a menos de
+0.5 m en los 7 córners: lateral del lado del balón al palo, central contrario al penal). Ninguno de
+los 4 goles con P17 se remató desde el primer palo ni desde el penal (todos a 7 m o más del penal).
+La baja de 1.3 goles en contra totales no viene de P17, que solo actúa en córners: es ruido entre
+tandas (con el mismo comportamiento, p16_off y p17_off dieron 7.85 y 8.80). Con 7–10 córners por
+tanda la muestra es chica para ver si baja el gol de córner.
+
 ### Otras grietas (sin parche, para decidir)
 - **Córner tratado como saque de banda**: `CornerKick_` usa exactamente la lógica de banda. Si no
   hay plan ni compañero a <10 m, cae en `KickIn:ForceAdvance`, que por accidente centra al área
