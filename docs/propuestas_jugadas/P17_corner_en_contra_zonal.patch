@@ -1,0 +1,163 @@
+diff --git a/src/player/setplay/bhv_set_play.cpp b/src/player/setplay/bhv_set_play.cpp
+index 8a0a2f4..e11c655 100644
+--- a/src/player/setplay/bhv_set_play.cpp
++++ b/src/player/setplay/bhv_set_play.cpp
+@@ -61,11 +61,99 @@
+ #include <algorithm>
+ #include <limits>
+ #include <cstdio>
++#include <cstdlib>
++#include <iostream>
+ 
+ // #define DEBUG_PRINT
+ 
+ using namespace rcsc;
+ 
++namespace {
++
++/*-------------------------------------------------------------------*/
++// P17 (bloque A): CÓRNER EN CONTRA. Dos defensas fijos en zona: el lateral
++// del lado del balón junto al primer palo (el poste más cercano al balón) y
++// el central del lado contrario en el punto penal. El resto marca a un rival
++// cada uno con la asignación de P05.
++// Se apaga con ROBOTECH_CORNER_ZONAL=0 para comparar con el MISMO binario.
++bool
++corner_zonal_on()
++{
++    static const bool on = []() {
++        const char * e = std::getenv( "ROBOTECH_CORNER_ZONAL" );
++        const bool v = ! ( e && e[0] == '0' );
++        std::cerr << "RoboTech P17 corner en contra con 2 zonales: "
++                  << ( v ? "ON" : "OFF" ) << std::endl;
++        return v;
++    }();
++    return on;
++}
++
++bool
++is_their_corner( const WorldModel & wm )
++{
++    return corner_zonal_on()
++        && wm.gameMode().type() == GameMode::CornerKick_
++        && wm.gameMode().side() != wm.ourSide();
++}
++
++// Tarea zonal de un jugador en el córner rival:
++// 1 = primer palo, 2 = punto penal, 0 = ninguna (marca con P05).
++// Los lados salen de la formación, no de números fijos de y.
++int
++corner_zonal_job( const WorldModel & wm,
++                  const int unum )
++{
++    if ( unum < 2 || unum > 5 ) return 0;
++
++    const Vector2D h2 = Strategy::i().getPosition( 2 );
++    const Vector2D h3 = Strategy::i().getPosition( 3 );
++    const Vector2D h4 = Strategy::i().getPosition( 4 );
++    const Vector2D h5 = Strategy::i().getPosition( 5 );
++    if ( ! h2.isValid() || ! h3.isValid() || ! h4.isValid() || ! h5.isValid() )
++    {
++        return 0;
++    }
++
++    const bool ball_neg = ( wm.ball().pos().y < 0.0 );
++    const int sb_neg = ( h4.y <= h5.y ) ? 4 : 5;  // lateral que juega en y < 0
++    const int sb_pos = ( sb_neg == 4 ) ? 5 : 4;
++    const int cb_neg = ( h2.y <= h3.y ) ? 2 : 3;  // central que juega en y < 0
++    const int cb_pos = ( cb_neg == 2 ) ? 3 : 2;
++
++    const int near_post = ball_neg ? sb_neg : sb_pos;  // lateral del lado del balón
++    const int pen_spot = ball_neg ? cb_pos : cb_neg;   // central del lado contrario
++
++    if ( unum == near_post ) return 1;
++    if ( unum == pen_spot ) return 2;
++    return 0;
++}
++
++bool
++is_corner_zonal( const WorldModel & wm,
++                 const int unum )
++{
++    return is_their_corner( wm ) && corner_zonal_job( wm, unum ) != 0;
++}
++
++Vector2D
++corner_zonal_point( const WorldModel & wm,
++                    const int job )
++{
++    const ServerParam & SP = ServerParam::i();
++    if ( job == 1 )
++    {
++        // pegado al primer palo, sobre la línea de gol
++        const double side = ( wm.ball().pos().y < 0.0 ? -1.0 : 1.0 );
++        return Vector2D( -SP.pitchHalfLength() + 0.8,
++                         side * ( SP.goalHalfWidth() - 0.8 ) );
++    }
++    // punto penal: 11 m frente a la portería
++    return Vector2D( -SP.pitchHalfLength() + 11.0, 0.0 );
++}
++
++} // end noname namespace
++
+ /*-------------------------------------------------------------------*/
+ /*!
+ 
+@@ -607,6 +695,34 @@ Bhv_SetPlay::doBasicTheirSetPlayMove( PlayerAgent * agent )
+     const WorldModel & wm = agent->world();
+     const ServerParam & SP = ServerParam::i();
+ 
++    // ── P17: córner en contra, 2 defensas fijos en zona ─────────────────────
++    // Van antes que la cobertura y la marca: quedan fuera de esos repartos.
++    if ( is_their_corner( wm ) && ! wm.self().goalie() )
++    {
++        const int job = corner_zonal_job( wm, wm.self().unum() );
++        if ( job != 0 )
++        {
++            const Vector2D zone_point = corner_zonal_point( wm, job );
++            agent->debugClient().addMessage( job == 1 ? "CornerNearPost" : "CornerPenSpot" );
++            agent->debugClient().setTarget( zone_point );
++            dlog.addText( Logger::TEAM,
++                          __FILE__": (P17) corner rival, zona %s (%.1f, %.1f)",
++                          job == 1 ? "primer palo" : "punto penal",
++                          zone_point.x, zone_point.y );
++
++            // Potencia máxima "segura" (no baja del umbral de recuperación).
++            // get_set_play_dash_power ahorra stamina si el home está por delante:
++            // el lateral que acaba de perseguir el balón se quedaba casi quieto.
++            const double dash_power = wm.self().getSafetyDashPower( SP.maxDashPower() );
++            if ( ! Body_GoToPoint( zone_point, 0.5, dash_power ).execute( agent ) )
++            {
++                Body_TurnToBall().execute( agent );
++            }
++            agent->setNeckAction( new Neck_TurnToBall() );
++            return;
++        }
++    }
++
+     // ── Cobertura del balón (falta rival en nuestra mitad) ──────────────────
+     // Un jugador se planta en la línea balón→portería justo fuera del círculo
+     // reglamentario (9.15m) para tapar el tiro directo y el centro tenso.
+@@ -626,6 +742,7 @@ Bhv_SetPlay::doBasicTheirSetPlayMove( PlayerAgent * agent )
+             for ( const PlayerObject * tm : wm.teammates() )
+             {
+                 if ( ! tm || tm->goalie() ) continue;
++                if ( is_corner_zonal( wm, tm->unum() ) ) continue;  // P17
+                 const double d = tm->pos().dist( cover_point );
+                 // Cede si el compañero está claramente más cerca; en zona de
+                 // empate (±0.5m) desempata el unum menor. El margen anterior
+@@ -724,6 +841,7 @@ Bhv_SetPlay::doBasicTheirSetPlayMove( PlayerAgent * agent )
+                     for ( const PlayerObject * tm : wm.teammates() )
+                     {
+                         if ( ! tm || tm->goalie() || tm->unum() < 1 ) continue;
++                        if ( is_corner_zonal( wm, tm->unum() ) ) continue;  // P17
+                         const double d = tm->pos().dist( cover_point );
+                         if ( d < best_d - 0.5
+                              || ( std::fabs( d - best_d ) <= 0.5 && tm->unum() < cover_unum ) )
+@@ -742,6 +860,7 @@ Bhv_SetPlay::doBasicTheirSetPlayMove( PlayerAgent * agent )
+                 if ( ! tm || tm->goalie() ) continue;
+                 if ( tm->unum() < 1 ) continue;  // sin unum no se puede asignar
+                 if ( tm->unum() == cover_unum ) continue;
++                if ( is_corner_zonal( wm, tm->unum() ) ) continue;  // P17
+                 const Vector2D tm_home = Strategy::i().getPosition( tm->unum() );
+                 markers.emplace_back( tm->unum(), tm_home.isValid() ? tm_home : tm->pos() );
+             }

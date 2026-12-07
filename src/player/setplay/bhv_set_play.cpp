@@ -710,7 +710,10 @@ Bhv_SetPlay::doBasicTheirSetPlayMove( PlayerAgent * agent )
                           job == 1 ? "primer palo" : "punto penal",
                           zone_point.x, zone_point.y );
 
-            const double dash_power = Bhv_SetPlay::get_set_play_dash_power( agent );
+            // Potencia máxima "segura" (no baja del umbral de recuperación).
+            // get_set_play_dash_power ahorra stamina si el home está por delante:
+            // el lateral que acaba de perseguir el balón se quedaba casi quieto.
+            const double dash_power = wm.self().getSafetyDashPower( SP.maxDashPower() );
             if ( ! Body_GoToPoint( zone_point, 0.5, dash_power ).execute( agent ) )
             {
                 Body_TurnToBall().execute( agent );

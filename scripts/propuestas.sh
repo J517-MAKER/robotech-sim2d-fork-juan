@@ -40,6 +40,7 @@ descripcion() {
     P03*) echo "Voronoi: dos delanteros al mismo hueco + margen offside";;
     P04*) echo "Táctica de banda O1 sin fuera de juego";;
     P05*) echo "Marcaje en balón parado rival (asignación greedy)";;
+    P17*) echo "DEFENSA: córner en contra, 2 fijos en zona (palo y penal) [A]";;
     P06*) echo "JUGADA NUEVA: córner ensayado (5 posiciones)";;
     P07*) echo "JUGADA NUEVA: saque de banda rápido";;
     P08*) echo "Optimización: Voronoi del evaluador 1 vez por ciclo";;
