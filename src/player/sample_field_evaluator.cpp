@@ -50,9 +50,12 @@
 
 #include <iostream>
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cfloat>
 #include <fstream>
+
+#include "strategy.h"
 
 // Optional: DNN-based field evaluation (trained from match logs)
 // To enable: place field_eval_weights.txt in the bin/ directory
@@ -327,6 +330,71 @@ SampleFieldEvaluator::~SampleFieldEvaluator()
 }
 
 /*-------------------------------------------------------------------*/
+// P21 (Bloque C · delanteros): descarga desde banda bloqueada.
+// Si un delantero (rol 9-11) planifica y conduce en banda ofensiva
+// (x>15, |y|>16) con un rival cerrándole el frente en su carril, premia
+// la descarga al carril central y no castiga el reciclaje hacia atrás a
+// un compañero libre. Roles 1-8: sin cambios (ni como planificador ni
+// como pateador). hole_score()/P08 no se toca.
+//   ROBOTECH_DEL_DESCARGA_BANDA=0 -> apagado (comportamiento anterior)
+namespace {
+
+bool
+delanteroDescargaBanda()
+{
+    static const bool on = [] {
+        const char * e = std::getenv( "ROBOTECH_DEL_DESCARGA_BANDA" );
+        const bool v = ! ( e && e[0] == '0' );
+        std::cerr << "RoboTech P21 descarga desde banda delanteros: "
+                  << ( v ? "ON" : "OFF" ) << std::endl;
+        return v;
+    }();
+    return on;
+}
+
+bool
+es_delantero( const int unum )
+{
+    const int r = Strategy::i().roleNumber( unum );
+    return r >= 9 && r <= 11;
+}
+
+// rival delante del portador (x > origen-1), a <5 m y en su mismo carril lateral
+bool
+banda_bloqueada( const WorldModel & wm, const Vector2D & origin )
+{
+    for ( const PlayerObject * o : wm.opponents() )
+    {
+        if ( ! o || o->isGhost() || o->goalie() || o->posCount() > 10 ) continue;
+        if ( o->pos().x > origin.x - 1.0
+             && o->pos().y * origin.y > 0.0
+             && o->pos().absY() > 10.0
+             && o->pos().dist2( origin ) < 5.0 * 5.0 )
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ningún rival a <3.5 m del punto de recepción
+bool
+receptor_libre( const WorldModel & wm, const Vector2D & target )
+{
+    for ( const PlayerObject * o : wm.opponents() )
+    {
+        if ( ! o || o->isGhost() || o->posCount() > 10 ) continue;
+        if ( o->pos().dist2( target ) < 3.5 * 3.5 )
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace (P21)
+
+/*-------------------------------------------------------------------*/
 /*!
 
  */
@@ -355,6 +423,10 @@ SampleFieldEvaluator::operator()(const PredictState &state,
     //   - Dribble backward always penalized
     if ( ! path.empty() )
     {
+        // P21: solo si quien planifica es delantero (imprime ON/OFF 1 vez)
+        const bool p21_self = ( es_delantero( wm.self().unum() )
+                                && delanteroDescargaBanda() );
+
         for ( size_t i = 0; i < path.size(); ++i )
         {
             const auto & asp = path[i];
@@ -380,6 +452,22 @@ SampleFieldEvaluator::operator()(const PredictState &state,
 
             if ( asp.action().category() == CooperativeAction::Pass )
             {
+                // P21: pateador delantero en banda ofensiva con el frente cerrado
+                const bool p21_banda =
+                    p21_self
+                    && es_delantero( asp.action().playerUnum() )
+                    && origin.x > 15.0 && origin.absY() > 16.0
+                    && banda_bloqueada( wm, origin );
+
+                // P21 (1): descarga al carril central (también arranca la pared
+                // extremo -> centro -> extremo dentro de la cadena)
+                if ( p21_banda
+                     && dest.absY() < 12.0
+                     && dest.x > origin.x - 4.0 )
+                {
+                    result += 2.5;
+                }
+
                 // #3 Cutback (pase atrás desde el fondo/banda hacia el área central):
                 // el balón llega al punto de penalti desde una posición honda y
                 // abierta. Es de altísimo valor (remate franco) pero con la regla
@@ -417,7 +505,11 @@ SampleFieldEvaluator::operator()(const PredictState &state,
                     result += zone_mult * direction_mult
                               * std::min( forward_gain / 10.0, 2.0 );
                 }
-                else if ( forward_gain < -3.0 )
+                else if ( forward_gain < -3.0
+                          // P21 (2): reciclaje apoyado sin malus
+                          && ! ( p21_banda
+                                 && dest.x >= origin.x - 14.0
+                                 && receptor_libre( wm, dest ) ) )
                 {
                     // Retroceso real: malus pequeño escalado por zona.
                     // Lateral (|dx| <= 3) sigue sin bonus ni malus.

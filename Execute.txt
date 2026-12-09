@@ -1,0 +1,46 @@
+Forma manual (3 terminales)
+
+Úsala si quieres ver los mensajes de cada programa. Haz el export PATH en cada terminal.
+
+Terminal 1: servidor
+rcssserver
+
+Terminal 2: monitor
+rcssmonitor
+
+Terminal 3: RoboTech y luego el rival
+cd ~/robotech-sim2d-fork-juan/build/bin
+./start.sh -t RoboTech
+Después conecta un rival. Por ejemplo, HELIOS-base:
+cd ~/rc/teams/base_teams/helios-base-support-v18/src
+./start.sh -t HELIOS_base
+Luego presiona Ctrl+K en el monitor.
+
+Opciones útiles de start.sh:
+- -f DIR para usar otra alineación, por ejemplo -f ~/robotech-sim2d-fork-juan/src/formations-alineaciones/msn
+- -C para correr sin coach
+
+Para cerrar todo, usa Ctrl+C en cada terminal.
+
+---
+
+Si cambias el código
+
+📁 ~/robotech-sim2d-fork-juan/build
+cd ~/robotech-sim2d-fork-juan/build
+make -j$(nproc)
+Solo recompila lo que cambió. No uses la opción h del menú, porque podría tomar la librcsc vieja (v18) de ~/rc/tools.
+
+Si alguna vez borras la carpeta build/, vuelve a crearla así:
+mkdir -p ~/robotech-sim2d-fork-juan/build
+cd ~/robotech-sim2d-fork-juan/build
+cmake -DLIBRCSC_INSTALL_DIR=$HOME/.local ..
+make -j$(nproc)
+
+---
+
+Resumen rápido
+
+export PATH=$HOME/rc/tools/bin:$PATH
+cd ~/robotech-sim2d-fork-juan
+DOCKER=docker bash scripts/jugar.sh      # a → rival → Ctrl+K en 0 y 3000 → j

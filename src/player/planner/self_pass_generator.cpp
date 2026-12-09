@@ -39,6 +39,7 @@
 #include "field_analyzer.h"
 
 #include "basic_actions/kick_table.h"
+#include "strategy.h"
 
 #include <rcsc/player/world_model.h>
 #include <rcsc/common/server_param.h>
@@ -47,6 +48,9 @@
 
 #include <limits>
 #include <cmath>
+#include <algorithm>
+#include <cstdlib>
+#include <iostream>
 
 #define DEBUG_PROFILE
 // #define DEBUG_PRINT
@@ -75,6 +79,37 @@ debug_paint_failed( const int count,
     snprintf( num, 8, "%d", count );
     dlog.addMessage( Logger::DRIBBLE,
                      receive_point, num );
+}
+
+/*-------------------------------------------------------------------*/
+// P22 (delanteros): autopases cortos para roles 9-11.
+// Los delanteros se patean el balón más cerca (menos dashes por autopase),
+// así lo vuelven a tocar antes: más control y menos tiempo con el balón
+// suelto para que un rival lo intercepte. Roles 1-8: sin cambios.
+//   ROBOTECH_DEL_AUTOPASE_CORTO=0  -> apagado (comportamiento anterior)
+//   ROBOTECH_DEL_AUTOPASE_MAX=8    -> máx. dashes por autopase (4-20)
+int
+delanteroAutopaseMaxDash()
+{
+    static const int max_dash = [] {
+        int v = 8; // Magic Number: antes 13-20 en campo rival
+        const char * e = std::getenv( "ROBOTECH_DEL_AUTOPASE_CORTO" );
+        if ( e && e[0] == '0' )
+        {
+            v = 0;
+        }
+        else if ( const char * m = std::getenv( "ROBOTECH_DEL_AUTOPASE_MAX" ) )
+        {
+            const int n = std::atoi( m );
+            if ( 4 <= n && n <= 20 ) v = n;
+        }
+        std::cerr << "RoboTech P22 autopase corto delanteros: ";
+        if ( v > 0 ) std::cerr << "ON (max_dash=" << v << ")";
+        else std::cerr << "OFF";
+        std::cerr << std::endl;
+        return v;
+    }();
+    return max_dash;
 }
 
 }
@@ -174,12 +209,24 @@ SelfPassGenerator::createCourses( const WorldModel & wm )
     const Vector2D ball_pos = wm.ball().pos();
     const AngleDeg body_angle = wm.self().body();
 
-    const int min_dash = 5;
-    const int max_dash = ( ball_pos.x < -20.0 ? 6
-                           : ball_pos.x < 0.0 ? 7
-                           : ball_pos.x < 10.0 ? 13
-                           : ball_pos.x < 20.0 ? 15
-                           : 20 );
+    int min_dash = 5;
+    int max_dash = ( ball_pos.x < -20.0 ? 6
+                     : ball_pos.x < 0.0 ? 7
+                     : ball_pos.x < 10.0 ? 13
+                     : ball_pos.x < 20.0 ? 15
+                     : 20 );
+
+    // P22: delanteros (roles 9-11) -> autopases más cortos
+    {
+        const int del_max = delanteroAutopaseMaxDash();
+        const int role = Strategy::i().roleNumber( wm.self().unum() );
+        if ( del_max > 0
+             && 9 <= role && role <= 11 )
+        {
+            max_dash = std::min( max_dash, del_max );
+            min_dash = std::min( min_dash, 3 ); // permite toques muy cortos
+        }
+    }
 
     const PlayerType & ptype = wm.self().playerType();
 
