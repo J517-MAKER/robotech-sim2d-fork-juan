@@ -83,6 +83,59 @@ también consume un rango, así que su amenaza nunca se marca.
 P05: pares (marcador, amenaza) ordenados por distancia home→punto de marca, greedy, excluyendo al
 de cobertura; todos los agentes calculan lo mismo → sin doble marca y sin comunicación.
 
+### P17 — Córner en contra: 2 defensas fijos en zona, el resto al hombre (`bhv_set_play.cpp`) — Bloque A
+Es la idea 3 de §3 ("córner defensivo"), sobre P05.
+
+**Diagnóstico.** En el córner rival cada jugador de campo hace una de dos cosas: tapar el balón
+(el más cercano a 10.5 m) o marcar a un rival con el reparto de P05. Nadie cuida el primer palo ni
+el punto penal: si un marcador pierde a su rival, el centro raso al primer palo o el remate desde
+el penal quedan libres. En la prueba además salió un fallo de stamina: la potencia de balón
+parado de helios (`get_set_play_dash_power`) ahorra energía cuando el home del jugador está por
+delante de él, y el lateral que acababa de perseguir el balón al córner (stamina 2911/8000) se
+quedaba casi quieto.
+
+**Qué cambia** (solo en `CornerKick_` del rival; el portero no se toca):
+- El lateral del lado del balón (4 o 5, según la y de su posición en la formación, no por
+  número fijo) se pega al **primer palo**: (−51.7, ±6.2).
+- El central del lado contrario (2 o 3) se queda en el **punto penal**: (−41.5, 0).
+- Los dos corren con la potencia máxima segura (`getSafetyDashPower`, no baja del umbral de
+  recuperación).
+- Los dos quedan fuera de la cobertura del balón y del reparto de P05; los demás marcan igual que
+  antes. La asignación sale de la formación → todos calculan lo mismo sin hablar.
+
+**Interruptor sin recompilar:** `ROBOTECH_CORNER_ZONAL=0` lo apaga. Cada jugador imprime en el
+primer balón parado rival `RoboTech P17 corner en contra con 2 zonales: ON`.
+
+**Riesgo: bajo-medio.** Hay dos marcadores menos: si el rival mete 7+ jugadores al área queda
+uno sin marca. Mitiga que el del penal cubre la zona donde suele caer el remate.
+
+**Medir** (mismo binario, 10–20 partidos por tanda, mismo rival):
+```bash
+ROBOTECH_CORNER_ZONAL=0 python3 scripts/rc26/tanda.py --rival helios2026 --partidos 10 --etiqueta p17_off
+python3 scripts/rc26/tanda.py --rival helios2026 --partidos 10 --etiqueta p17_on
+python3 scripts/rc26/tanda.py --comparar p17_off p17_on
+python3 scripts/rc26/medir_balon_parado.py p17_off p17_on
+```
+**Gate:** goles en contra ≤200 ciclos tras córner rival ↓ (o iguales con distancia al primer palo
+y al penal < 1.5 m) y goles en contra totales no peores.
+
+**Resultado** (7 dic 2026 · 20 + 20 partidos vs helios2026 · P13 ON dist 10 en las dos tandas):
+
+| | p17_off | p17_on |
+|---|---|---|
+| Córners del rival | 10 (0.50/partido) | 7 (0.35/partido) |
+| Nuestro jugador más cercano al primer palo | 6.35 m | 0.27 m |
+| Nuestro jugador más cercano al punto penal | 3.58 m | 0.31 m |
+| Goles en contra ≤200 ciclos tras el córner | 4 | 4 |
+| Goles en contra por partido | 8.80 | 7.50 |
+
+Cumple el gate: los mismos goles tras córner (4 y 4) con los dos fijos en su sitio (a menos de
+0.5 m en los 7 córners: lateral del lado del balón al palo, central contrario al penal). Ninguno de
+los 4 goles con P17 se remató desde el primer palo ni desde el penal (todos a 7 m o más del penal).
+La baja de 1.3 goles en contra totales no viene de P17, que solo actúa en córners: es ruido entre
+tandas (con el mismo comportamiento, p16_off y p17_off dieron 7.85 y 8.80). Con 7–10 córners por
+tanda la muestra es chica para ver si baja el gol de córner.
+
 ### Otras grietas (sin parche, para decidir)
 - **Córner tratado como saque de banda**: `CornerKick_` usa exactamente la lógica de banda. Si no
   hay plan ni compañero a <10 m, cae en `KickIn:ForceAdvance`, que por accidente centra al área
